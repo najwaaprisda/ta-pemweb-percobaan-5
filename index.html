@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kalkulator Interaktif</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <main class="page">
+    <div class="calc-wrapper">
+      <div class="calculator">
+
+        <div class="display-area">
+          <div class="prev-expression" id="prevExpression"></div>
+          <div class="display" id="display">0</div>
+          <div class="memory-indicator" id="memoryIndicator"></div>
+        </div>
+
+        <button id="historyToggle" class="history-toggle">▶ Show History</button>
+
+        <div id="historyBox" class="history-box hidden">
+          <div class="history-title">Last 5 Calculations:</div>
+          <ul id="historyList" class="history-list"></ul>
+        </div>
+
+        <div class="mem-row">
+          <button class="btn mem" data-action="MC">MC</button>
+          <button class="btn mem" data-action="MR">MR</button>
+          <button class="btn mem" data-action="M+">M+</button>
+          <button class="btn mem" data-action="M-">M-</button>
+          <button class="btn mem" data-action="MS">MS</button>
+        </div>
+
+        <div class="buttons-grid">
+          <button class="btn op" data-action="C">C</button>
+          <button class="btn op" data-action="CE">CE</button>
+          <button class="btn op" data-op="÷">÷</button>
+          <button class="btn op" data-op="×">×</button>
+
+          <button class="btn num" data-num="7">7</button>
+          <button class="btn num" data-num="8">8</button>
+          <button class="btn num" data-num="9">9</button>
+          <button class="btn op" data-op="-">−</button>
+
+          <button class="btn num" data-num="4">4</button>
+          <button class="btn num" data-num="5">5</button>
+          <button class="btn num" data-num="6">6</button>
+          <button class="btn op" data-op="+">+</button>
+
+          <button class="btn num" data-num="1">1</button>
+          <button class="btn num" data-num="2">2</button>
+          <button class="btn num" data-num="3">3</button>
+          <button class="btn equals" data-action="=">=</button>
+
+          <button class="btn num zero" data-num="0">0</button>
+          <button class="btn num" data-num=".">.</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const displayEl = document.getElementById('display');
+    const prevExpressionEl = document.getElementById('prevExpression');
+    const memoryIndicatorEl = document.getElementById('memoryIndicator');
+    const historyToggleBtn = document.getElementById('historyToggle');
+    const historyBox = document.getElementById('historyBox');
+    const historyList = document.getElementById('historyList');
+
+    let currentInput = '';
+    let expression = [];
+    let memory = 0;
+    let history = [];
+    let lastResultShown = false;
+
+    function updateDisplay() {
+      if (currentInput !== '') displayEl.textContent = currentInput;
+      else displayEl.textContent = (lastResultShown && expression.length) ? expression[expression.length - 1] : '0';
+
+      prevExpressionEl.textContent = expression.join(' ');
+      memoryIndicatorEl.textContent = memory !== 0 ? `M: ${trimNumber(memory)}` : '';
+    }
+
+    function trimNumber(n) {
+      if (!isFinite(n)) return String(n);
+      let s = parseFloat(n).toPrecision(12).replace(/(?:\.0+|(\.\d+?)0+)$/, "$1");
+      return String(Number(s));
+    }
+
+    function pushNumber() {
+      if (currentInput && currentInput !== '.') {
+        expression.push(currentInput);
+        currentInput = '';
+      }
+    }
+
+    function toRPN(tokens) {
+      const out = [], ops = [];
+      const prec = { '+': 1, '-': 1, '×': 2, '÷': 2 };
+
+      for (let t of tokens) {
+        if (!['+','-','×','÷'].includes(t)) out.push(t);
+        else {
+          while (ops.length && prec[ops[ops.length-1]] >= prec[t])
+            out.push(ops.pop());
+          ops.push(t);
+        }
+      }
+      return out.concat(ops.reverse());
+    }
+
+    function evalRPN(rpn) {
+      const st = [];
+      for (let t of rpn) {
+        if (!['+','-','×','÷'].includes(t)) st.push(parseFloat(t));
+        else {
+          const b = st.pop(), a = st.pop();
+          if (t === '+') st.push(a + b);
+          if (t === '-') st.push(a - b);
+          if (t === '×') st.push(a * b);
+          if (t === '÷') {
+            if (b === 0) return { error: 'DivisionByZero' };
+            st.push(a / b);
+          }
+        }
+      }
+      return { value: st[0] };
+    }
+
+    function pressNumber(n) {
+      if (lastResultShown) { expression = []; lastResultShown = false; }
+      if (n === '.') {
+        if (currentInput.includes('.')) return;
+        currentInput = currentInput === '' ? '0.' : currentInput + '.';
+      } else {
+        currentInput = currentInput === '0' ? n : currentInput + n;
+      }
+      updateDisplay();
+    }
+
+    function pressOperator(op) {
+      if (!currentInput && expression.length && ['+','-','×','÷'].includes(expression.at(-1))) {
+        expression[expression.length - 1] = op;
+        updateDisplay();
+        return;
+      }
+
+      pushNumber();
+      if (!expression.length) return;
+
+      expression.push(op);
+      lastResultShown = false;
+      updateDisplay();
+    }
+
+    function pressEquals() {
+      pushNumber();
+      if (!expression.length) return;
+
+      const result = evalRPN(toRPN(expression));
+      if (result.error) {
+        displayEl.textContent = "Error";
+        expression = [];
+        currentInput = '';
+        updateDisplay();
+        return;
+      }
+
+      const value = trimNumber(result.value);
+      const infix = expression.join(" ");
+
+      history.unshift(`${infix} = ${value}`);
+      if (history.length > 5) history.pop();
+      renderHistory();
+
+      displayEl.textContent = value;
+      prevExpressionEl.textContent = infix;
+
+      expression = [value];
+      lastResultShown = true;
+    }
+
+    function clearEntry() { currentInput = ''; updateDisplay(); }
+    function clearAll() { currentInput = ''; expression = []; updateDisplay(); }
+
+    function renderHistory() {
+      historyList.innerHTML = history.length ? history.map(h => `<li>${h}</li>`).join('') : '<li style="color:#888">No history</li>';
+    }
+
+    function memMC() { memory = 0; updateDisplay(); }
+    function memMR() { currentInput = String(memory); updateDisplay(); }
+    function memMplus() { memory += getDisplayNumber(); updateDisplay(); }
+    function memMminus() { memory -= getDisplayNumber(); updateDisplay(); }
+    function memMS() { memory = getDisplayNumber(); updateDisplay(); }
+
+    function getDisplayNumber() {
+      if (currentInput && currentInput !== '.') return parseFloat(currentInput);
+      if (expression.length && !['+','-','×','÷'].includes(expression.at(-1)))
+        return parseFloat(expression.at(-1));
+      return parseFloat(displayEl.textContent) || 0;
+    }
+
+    document.querySelectorAll('.num').forEach(btn =>
+      btn.onclick = () => pressNumber(btn.dataset.num)
+    );
+    document.querySelectorAll('.op[data-op]').forEach(btn =>
+      btn.onclick = () => pressOperator(btn.dataset.op)
+    );
+    document.querySelectorAll('.op[data-action]').forEach(btn =>
+      btn.onclick = () => {
+        if (btn.dataset.action === 'C') clearAll();
+        if (btn.dataset.action === 'CE') clearEntry();
+      }
+    );
+    document.querySelector('.equals').onclick = pressEquals;
+
+    document.querySelectorAll('.mem').forEach(btn =>
+      btn.onclick = () => {
+        const a = btn.dataset.action;
+        if (a === "MC") memMC();
+        if (a === "MR") memMR();
+        if (a === "M+") memMplus();
+        if (a === "M-") memMminus();
+        if (a === "MS") memMS();
+      }
+    );
+
+    historyToggleBtn.onclick = () => {
+      historyBox.classList.toggle("hidden");
+      historyToggleBtn.textContent =
+        historyBox.classList.contains("hidden")
+          ? "▶ Show History"
+          : "▼ Hide History";
+    };
+
+    window.onkeydown = (e) => {
+      if (e.key >= '0' && e.key <= '9') pressNumber(e.key);
+      if (e.key === '.') pressNumber('.');
+      if (e.key === '+') pressOperator('+');
+      if (e.key === '-') pressOperator('-');
+      if (e.key === '*') pressOperator('×');
+      if (e.key === '/') pressOperator('÷');
+      if (e.key === 'Enter') pressEquals();
+      if (e.key === 'Escape') clearAll();
+      if (e.key === 'Backspace') clearEntry();
+    };
+
+    updateDisplay();
+  </script>
+</body>
+
+</html>
